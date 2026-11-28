@@ -223,6 +223,7 @@ class NilmPanel extends HTMLElement {
 
   _namedRow(a) {
     const editing = this._editing === a.id;
+    const comps = a.components || [];
     let training = "";
     if (a.plug_entity) {
       const acc = a.accuracy || {};
@@ -243,7 +244,13 @@ class NilmPanel extends HTMLElement {
           ${editing
             ? `<span class="inline"><input data-keep="rename-${a.id}" value="${esc(a.name)}" maxlength="60" /><button data-action="rename" data-id="${a.id}">Speichern</button><button class="text" data-action="cancel">Abbrechen</button></span>`
             : `<b>${esc(a.name)}</b>`}
-          <div class="muted small">${a.count ? `Signatur ~${watts(a.signature_w)}, ${a.count}× erkannt${a.avg_duration_s ? `, läuft meist ${duration(a.avg_duration_s)}` : ""}` : "Wartet auf den ersten Einschaltvorgang an der Steckdose"}</div>
+          <div class="muted small">${a.count
+            ? (comps.length > 1 ? `${comps.length} Stufen` : `Signatur ~${watts(a.signature_w)}`) + `, ${a.count}× erkannt${a.avg_duration_s ? `, läuft meist ${duration(a.avg_duration_s)}` : ""}`
+            : "Wartet auf den ersten Einschaltvorgang an der Steckdose"}</div>
+          ${comps.length > 1 ? `
+            <div class="stages">
+              ${comps.map((c) => `<span class="stage">~${watts(c.w)} <span class="muted">${c.count}×</span><button class="text x" title="Stufe entfernen" aria-label="Stufe ~${watts(c.w)} entfernen" data-action="remove-stage" data-id="${a.id}" data-comp="${c.id}">✕</button></span>`).join("")}
+            </div>` : ""}
           ${training}
         </div>
         <div class="num"><b>${watts(a.power_w)}</b><span class="muted small">${kwh(a.energy_kwh)}</span></div>
@@ -385,6 +392,16 @@ class NilmPanel extends HTMLElement {
         const target = this._val(`merge-${id}`);
         if (!target) return this._toast("Wähle aus, zu welchem Gerät die Signatur gehört.");
         await this._call({ type: "nilm/merge", appliance_id: id, target_id: target });
+        const into = this._data.appliances.find((a) => a.id === target);
+        this._toast(`Als weitere Stufe zu ${into?.name || "dem Gerät"} hinzugefügt.`);
+        break;
+      }
+      case "remove-stage": {
+        const comp = ev.currentTarget.dataset.comp;
+        const app = this._data.appliances.find((a) => a.id === id);
+        const stage = app?.components?.find((c) => c.id === comp);
+        if (!confirm(`Stufe ~${watts(stage?.w)} von ${app?.name || "Gerät"} entfernen? Sie wird danach nicht mehr diesem Gerät zugeordnet.`)) return;
+        await this._call({ type: "nilm/remove_component", appliance_id: id, component_id: comp });
         break;
       }
       case "delete": {
@@ -473,6 +490,10 @@ const STYLE = `
   .named .menu { display: flex; flex-direction: column; justify-content: center; align-items: flex-end; }
   .training { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--divider-color); }
   .inline { display: flex; gap: 6px; flex-wrap: wrap; }
+  .stages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .stage { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 2px 2px 2px 10px; border: 1px solid var(--divider-color); border-radius: 12px; font-variant-numeric: tabular-nums; }
+  .stage button.x { padding: 2px 7px; font-size: 12px; color: var(--secondary-text-color); }
+  .stage button.x:hover { color: var(--error-color); }
 
   .train { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }

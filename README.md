@@ -23,7 +23,7 @@ Wichtig bei einer Nulleinspeisungs-Regelung: Zähler und Wechselrichter-Sensor s
 Im Seitenmenü erscheint **Geräteerkennung**:
 
 - **Lastgang** oben: Gesamtleistung der letzten Minuten mit jedem erkannten Ein- (▲) und Ausschaltvorgang (▼), farbig nach Gerät.
-- **Neu entdeckt:** Signaturen, die mindestens 3× aufgetreten sind (einstellbar). Benennen, ignorieren oder mit einem anderen Gerät zusammenführen, falls ein Gerät zwei Signaturen bekommen hat.
+- **Neu entdeckt:** Signaturen, die mindestens 3× aufgetreten sind (einstellbar). Benennen, ignorieren oder mit „Gehört zu …“ einem Gerät als weitere Stufe zuordnen (z. B. den Motor der Waschmaschine zur Heizung).
 - **Deine Geräte:** benannte Geräte mit aktueller Leistung und Energie. Pro Gerät entstehen `sensor.<name>_leistung` und `sensor.<name>_energie`.
 - **Mit Steckdose anlernen:** siehe unten.
 - **Ereignisse:** die letzten Schaltvorgänge.
@@ -53,7 +53,7 @@ Schwierig oder nicht möglich:
 - Geräte unter ~50 W gehen im Rauschen unter.
 - Geräte mit stufenlos geregelter Leistung (Inverter-Wärmepumpe, Inverter-Kühlschrank, PC, Ladegerät mit Ladekurve) erzeugen keine sauberen Sprünge.
 - Zwei Geräte mit fast gleicher Leistung sind nicht unterscheidbar; die Integration behandelt sie als ein Gerät.
-- Mehrstufige Geräte (Waschmaschine: Heizung, Motor, Pumpe) erscheinen als mehrere Signaturen. Die Heizphase lässt sich gut benennen; den Rest kannst du zusammenführen oder ignorieren.
+- Mehrstufige Geräte (Waschmaschine: Heizung, Motor, Pumpe) bestehen aus mehreren Stufen mit eigener Signatur. Beim Anlernen mit Steckdose sammelt das Gerät die Stufen selbst; ohne Steckdose benennst du die Heizphase und ordnest weitere Signaturen über „Gehört zu …“ zu. Falsch gelernte Stufen entfernst du im Panel mit ✕. Gut erkannt wird vor allem die Heizung, die meist den Großteil der Energie ausmacht; Motor und Pumpe mit schwankender Leistung bleiben ungenau.
 - Schalten zwei Geräte innerhalb derselben Sekunde, sieht die Integration einen einzigen großen Sprung.
 
 Messung pro Phase (z. B. Shelly Pro 3EM) würde die Trennung deutlich verbessern und ist eine sinnvolle Erweiterung.
@@ -72,7 +72,7 @@ Messung pro Phase (z. B. Shelly Pro 3EM) würde die Trennung deutlich verbessern
 ## Funktionsweise
 
 1. **Sprungerkennung:** Die Leistung muss nach einer Änderung einige Messwerte lang stabil sein. Die Differenz zum vorherigen stabilen Niveau ist der Sprung; kurze Spitzen (Anlaufströme, Regelschwingungen) werden verworfen.
-2. **Clustering:** Positive Sprünge mit ähnlicher Höhe landen in derselben Signatur. Deren Mittelwert wird laufend nachgeführt; Signaturen, die zusammenwachsen, werden automatisch vereint.
+2. **Clustering:** Positive Sprünge mit ähnlicher Höhe landen in derselben Signatur. Deren Mittelwert wird laufend nachgeführt; Signaturen, die zusammenwachsen, werden automatisch vereint. Ein Gerät kann mehrere Stufen haben (bis zu 8), jede mit eigenem Mittelwert, damit z. B. Heizung und Motor nicht zu einem Phantomwert gemittelt werden.
 3. **Zuordnung:** Ein negativer Sprung beendet das laufende Gerät mit der passendsten Leistung. Daraus ergeben sich Laufzeiten, die wiederum Zeitüberschreitungen erkennen lassen, falls ein Ausschalten verpasst wurde. Laufende Geräte können zusammen nie mehr verbrauchen als das ganze Haus; Widersprüche werden aufgelöst.
 4. **Energie:** Leistung × Zeit pro Gerät, gespeichert in `.storage/nilm.<entry_id>`.
 

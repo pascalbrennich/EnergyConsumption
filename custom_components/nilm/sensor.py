@@ -126,6 +126,13 @@ class ResidualPowerSensor(_HubSensor):
         return round(self.coord.engine.residual)
 
 
+def _signature_label(app) -> str:
+    watts = sorted((round(c.centroid) for c in app.components), reverse=True)
+    if len(watts) == 1:
+        return f"Signatur ~{watts[0]} W"
+    return f"{len(watts)} Stufen: " + " / ".join(f"{w}" for w in watts) + " W"
+
+
 class _ApplianceSensor(_NilmSensor):
     def __init__(self, coord: NilmCoordinator, appliance_id: str) -> None:
         super().__init__(coord)
@@ -135,7 +142,7 @@ class _ApplianceSensor(_NilmSensor):
             identifiers={(DOMAIN, f"{coord.entry.entry_id}_{appliance_id}")},
             name=app.name,
             manufacturer="ha-nilm",
-            model=f"Signatur ~{round(app.centroid)} W" if app.count else "Wird angelernt",
+            model=_signature_label(app) if app.count else "Wird angelernt",
             via_device=(DOMAIN, coord.entry.entry_id),
         )
 
@@ -168,6 +175,7 @@ class AppliancePowerSensor(_ApplianceSensor):
             return {}
         attrs: dict[str, Any] = {
             "signature_w": round(app.centroid),
+            "stages_w": sorted((round(c.centroid) for c in app.components), reverse=True),
             "detections": app.count,
             "running": eng.is_running(app.id),
             "typical_runtime_min": round(app.avg_duration / 60, 1) if app.avg_duration else None,

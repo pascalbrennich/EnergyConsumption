@@ -34,7 +34,16 @@ def _guard(hass, connection, msg) -> NilmCoordinator | None:
 
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    for handler in (ws_state, ws_rename, ws_ignore, ws_merge, ws_delete, ws_link, ws_unlink):
+    for handler in (
+        ws_state,
+        ws_rename,
+        ws_ignore,
+        ws_merge,
+        ws_delete,
+        ws_remove_component,
+        ws_link,
+        ws_unlink,
+    ):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -102,6 +111,23 @@ def ws_merge(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
 def ws_delete(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     if coord := _guard(hass, connection, msg):
         coord.async_delete(msg["appliance_id"])
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "nilm/remove_component",
+        vol.Required("appliance_id"): str,
+        vol.Required("component_id"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_remove_component(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    if coord := _guard(hass, connection, msg):
+        if not coord.async_remove_component(msg["appliance_id"], msg["component_id"]):
+            connection.send_error(msg["id"], "not_found", "Stufe nicht gefunden")
+            return
         connection.send_result(msg["id"])
 
 

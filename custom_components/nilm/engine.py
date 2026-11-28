@@ -95,13 +95,31 @@ class StepDetector:
         return event
 
 
+MAX_COMPONENTS = 8
+
+
 @dataclass
-class Appliance:
-    """A load signature (cluster of similar on-steps), optionally named by the user."""
+class Component:
+    """One stage of an appliance (heater, motor, pump …): a cluster of similar on-steps."""
 
     id: str
     centroid: float = 0.0
     count: int = 0
+
+
+@dataclass
+class Appliance:
+    """A device made of one or more components, optionally named by the user.
+
+    Discovered signatures start with exactly one component. Multi-stage devices
+    (washing machine, dishwasher) collect further components through plug
+    training or when the user merges signatures into them. Each component keeps
+    its own centroid, so a 2000 W heater and a 150 W motor are never averaged.
+    """
+
+    id: str
+    count: int = 0
+    components: list[Component] = field(default_factory=list)
     name: str | None = None
     ignored: bool = False
     durations: list[float] = field(default_factory=list)
@@ -122,6 +140,19 @@ class Appliance:
     def avg_duration(self) -> float | None:
         return statistics.median(self.durations) if self.durations else None
 
+    @property
+    def main_component(self) -> Component | None:
+        return max(self.components, key=lambda c: c.count, default=None)
+
+    @property
+    def centroid(self) -> float:
+        """Centroid of the most frequently seen component."""
+        main = self.main_component
+        return main.centroid if main else 0.0
+
+    def component(self, component_id: str | None) -> Component | None:
+        return next((c for c in self.components if c.id == component_id), None)
+
 
 @dataclass
 class Instance:
@@ -131,6 +162,7 @@ class Instance:
     appliance_id: str
     power: float
     start: float
+    component_id: str = ""
 
 
 def _new_id() -> str:
@@ -235,38 +267,98 @@ class NilmEngine:
         self._update_mae()
         return created
 
-    def _match_cluster(self, delta: float) -> Appliance | None:
+    def _match_cluster(self, delta: float) -> tuple[Appliance, Component] | None:
         best, best_err = None, None
         for app in self.appliances.values():
-            if app.count == 0:
-                continue
-            err = abs(delta - app.centroid)
-            if err <= self._tol(app.centroid) and (best_err is None or err < best_err):
-                best, best_err = app, err
+            for comp in app.components:
+                if comp.count == 0:
+                    continue
+                err = abs(delta - comp.centroid)
+                if err <= self._tol(comp.centroid) and (best_err is None or err < best_err):
+                    best, best_err = (app, comp), err
         return best
 
-    def _update_centroid(self, app: Appliance, delta: float) -> None:
-        weight = min(app.count, 50)
-        app.centroid = (app.centroid * weight + delta) / (weight + 1)
+    def _update_centroid(self, app: Appliance, comp: Component, delta: float) -> None:
+        weight = min(comp.count, 50)
+        comp.centroid = (comp.centroid * weight + delta) / (weight + 1)
+        comp.count += 1
         app.count += 1
 
+    def _owner(self, component_id: str) -> tuple[Appliance, Component] | None:
+        for app in self.appliances.values():
+            if comp := app.component(component_id):
+                return app, comp
+        return None
+
+    def _component_for(self, app: Appliance, delta: float) -> Component:
+        """The component of ``app`` that fits ``delta``, or a new one."""
+        best = min(app.components, key=lambda c: abs(c.centroid - delta), default=None)
+        if best is not None and abs(best.centroid - delta) <= self._tol(best.centroid):
+            return best
+        if len(app.components) >= MAX_COMPONENTS:
+            weakest = min(app.components, key=lambda c: c.count)
+            self._drop_component(app, weakest)
+        comp = Component(_new_id(), delta, 0)
+        app.components.append(comp)
+        return comp
+
+    def _drop_component(self, app: Appliance, comp: Component) -> None:
+        app.components.remove(comp)
+        app.count = max(0, app.count - comp.count)
+        self.running = [i for i in self.running if i.component_id != comp.id]
+
+    def _collapse(self, app: Appliance) -> None:
+        """Combine components of one appliance whose centroids drifted together."""
+        changed = True
+        while changed:
+            changed = False
+            comps = sorted(app.components, key=lambda c: c.centroid)
+            for a, b in zip(comps, comps[1:]):
+                if b.centroid - a.centroid > self._tol(a.centroid) / 2:
+                    continue
+                keep, gone = (a, b) if a.count >= b.count else (b, a)
+                total = keep.count + gone.count
+                if total:
+                    keep.centroid = (keep.centroid * keep.count + gone.centroid * gone.count) / total
+                keep.count = total
+                app.components.remove(gone)
+                for inst in self.running:
+                    if inst.component_id == gone.id:
+                        inst.component_id = keep.id
+                for pend in self._pending_main:
+                    if pend.get("comp") == gone.id:
+                        pend["comp"] = keep.id
+                changed = True
+                break
+
     def _handle_on(self, ev: StepEvent) -> str | None:
-        app = self._match_cluster(ev.delta)
+        match = self._match_cluster(ev.delta)
         created = None
-        if app is None:
+        if match is None:
             app = Appliance(id=_new_id(), first_seen=ev.ts)
+            comp = Component(_new_id(), ev.delta, 0)
+            app.components.append(comp)
             self.appliances[app.id] = app
             created = app.id
-        self._update_centroid(app, ev.delta)
+        else:
+            app, comp = match
+        self._update_centroid(app, comp, ev.delta)
         app.last_seen = ev.ts
-        inst = Instance(_new_id(), app.id, ev.delta, ev.ts)
+        inst = Instance(_new_id(), app.id, ev.delta, ev.ts, comp.id)
         self.running.append(inst)
         self._log(ev.ts, "on", ev.delta, app)
         self._pending_main.append(
-            {"ts": ev.ts, "delta": ev.delta, "instance": inst.id, "app": app.id, "matched": False}
+            {
+                "ts": ev.ts,
+                "delta": ev.delta,
+                "instance": inst.id,
+                "app": app.id,
+                "comp": comp.id,
+                "matched": False,
+            }
         )
         self._try_match_plugs()
-        self._auto_merge(app)
+        self._auto_merge(comp.id)
         return created if created in self.appliances else None
 
     def _handle_off(self, ev: StepEvent) -> None:
@@ -327,33 +419,45 @@ class NilmEngine:
             excess = sum(i.power for i in self.running) - self.total
         self._excess_since = None
 
-    def _auto_merge(self, app: Appliance) -> None:
-        """Merge clusters whose centroids drifted together."""
+    def _auto_merge(self, component_id: str) -> None:
+        """Merge signatures whose centroids drifted together.
+
+        Two components of the same appliance are combined. An unnamed signature
+        close to a component of another appliance is absorbed by it; two named
+        devices are never merged automatically.
+        """
+        found = self._owner(component_id)
+        if not found:
+            return
+        app, comp = found
+        self._collapse(app)
+        if app.component(component_id) is None:
+            return
         for other in list(self.appliances.values()):
-            if other.id == app.id or other.count == 0 or app.id not in self.appliances:
+            if other is app:
                 continue
-            if abs(other.centroid - app.centroid) > self._tol(app.centroid) / 2:
-                continue
-            app_keep = bool(app.name or app.plug_entity)
-            other_keep = bool(other.name or other.plug_entity)
-            if app_keep and other_keep:
-                continue
-            if app_keep or (not other_keep and app.count >= other.count):
-                src, dst = other, app
-            else:
-                src, dst = app, other
-            self.merge(src.id, dst.id)
+            for oc in other.components:
+                if oc.count == 0 or abs(oc.centroid - comp.centroid) > self._tol(comp.centroid) / 2:
+                    continue
+                app_keep = bool(app.name or app.plug_entity)
+                other_keep = bool(other.name or other.plug_entity)
+                if app_keep and other_keep:
+                    continue
+                if app_keep or (not other_keep and app.count >= other.count):
+                    self.merge(other.id, app.id)
+                else:
+                    self.merge(app.id, other.id)
+                return
 
     # ----------------------------------------------------------- user actions
     def merge(self, source_id: str, target_id: str) -> None:
+        """Add the components of ``source`` to ``target`` (as further stages)."""
         src = self.appliances.get(source_id)
         dst = self.appliances.get(target_id)
         if not src or not dst or src is dst:
             return
-        total = src.count + dst.count
-        if total:
-            dst.centroid = (src.centroid * src.count + dst.centroid * dst.count) / total
-        dst.count = total
+        dst.components.extend(src.components)
+        dst.count += src.count
         dst.durations = (dst.durations + src.durations)[-50:]
         dst.energy_kwh += src.energy_kwh
         dst.first_seen = min((x for x in (src.first_seen, dst.first_seen) if x), default=0.0)
@@ -368,10 +472,22 @@ class NilmEngine:
             if ev["appliance_id"] == src.id:
                 ev["appliance_id"] = dst.id
         del self.appliances[src.id]
+        self._collapse(dst)
+        while len(dst.components) > MAX_COMPONENTS:
+            self._drop_component(dst, min(dst.components, key=lambda c: c.count))
 
     def delete(self, appliance_id: str) -> None:
         self.running = [i for i in self.running if i.appliance_id != appliance_id]
         self.appliances.pop(appliance_id, None)
+
+    def remove_component(self, appliance_id: str, component_id: str) -> bool:
+        """Forget one stage of a device, e.g. a wrongly learned signature."""
+        app = self.appliances.get(appliance_id)
+        comp = app.component(component_id) if app else None
+        if comp is None:
+            return False
+        self._drop_component(app, comp)
+        return True
 
     def create_for_plug(self, name: str, plug_entity: str, ts: float) -> Appliance:
         app = Appliance(id=_new_id(), name=name, plug_entity=plug_entity, first_seen=ts)
@@ -435,18 +551,25 @@ class NilmEngine:
         if current != app.id:
             src = self.appliances.get(current)
             if src and not src.name and not src.plug_entity:
-                # the unnamed cluster is this device: absorb it
+                # the unnamed signature is a stage of this device: absorb it
+                # as its own component instead of averaging it into another one
                 self.merge(src.id, app.id)
             else:
+                # step was credited to another named device: take it over
+                if src and (sc := src.component(main_ev.get("comp"))):
+                    sc.count -= 1
+                    src.count = max(0, src.count - 1)
+                    if sc.count <= 0:
+                        src.components.remove(sc)
+                comp = self._component_for(app, main_ev["delta"])
+                self._update_centroid(app, comp, main_ev["delta"])
                 for inst in self.running:
                     if inst.id == main_ev["instance"]:
                         inst.appliance_id = app.id
-                if src:
-                    src.count = max(0, src.count - 1)
-                self._update_centroid(app, main_ev["delta"])
+                        inst.component_id = comp.id
+                main_ev["comp"] = comp.id
+                self._collapse(app)
             main_ev["app"] = app.id
-        elif app.count == 0:
-            self._update_centroid(app, main_ev["delta"])
         app.last_seen = max(app.last_seen, main_ev["ts"])
 
     def _expire_pending(self, ts: float) -> None:
@@ -485,5 +608,15 @@ class NilmEngine:
     def load(self, data: dict[str, Any]) -> None:
         self.appliances = {}
         for raw in data.get("appliances", []):
-            app = Appliance(**raw)
+            raw = dict(raw)
+            comps = raw.pop("components", None)
+            centroid = raw.pop("centroid", 0.0)
+            if comps is None:
+                # storage from before components existed: one signature per device
+                comps = (
+                    [{"id": _new_id(), "centroid": centroid, "count": raw["count"]}]
+                    if raw.get("count")
+                    else []
+                )
+            app = Appliance(**raw, components=[Component(**c) for c in comps])
             self.appliances[app.id] = app

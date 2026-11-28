@@ -161,6 +161,13 @@ class NilmCoordinator:
         self._save_soon()
 
     @callback
+    def async_remove_component(self, appliance_id: str, component_id: str) -> bool:
+        removed = self.engine.remove_component(appliance_id, component_id)
+        if removed:
+            self._save_soon()
+        return removed
+
+    @callback
     def async_delete(self, appliance_id: str) -> None:
         self._remove_device(appliance_id)
         self.engine.delete(appliance_id)
@@ -209,6 +216,10 @@ class NilmCoordinator:
                     "name": app.name,
                     "ignored": app.ignored,
                     "signature_w": round(app.centroid),
+                    "components": [
+                        {"id": c.id, "w": round(c.centroid), "count": c.count}
+                        for c in sorted(app.components, key=lambda c: -c.centroid)
+                    ],
                     "count": app.count,
                     "avg_duration_s": app.avg_duration,
                     "first_seen": app.first_seen,

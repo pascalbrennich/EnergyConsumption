@@ -70,7 +70,82 @@ def test_plug_training_names_cluster():
     assert abs(eng.appliances[app.id].centroid - 1380) < 80
 
 
+WASHER_HEATER, WASHER_MOTOR, WASHER_SPIN = 2300, 150, 450
+
+
+def washer_power(t):
+    """One 90 min washing cycle starting at t=0: motor pulses, heater, spin."""
+    if t < 0 or t >= 5400:
+        return 0.0
+    p = 0.0
+    if t < 4200 and t % 30 < 20:  # drum turns 20 s, pauses 10 s
+        p += WASHER_MOTOR
+    if 125 <= t < 1025:  # heating phase, 15 min
+        p += WASHER_HEATER
+    if 4200 <= t < 4500 or 4800 <= t < 5100:  # two spin phases
+        p += WASHER_SPIN
+    return p
+
+
+def run_with_washer(eng, seconds, cycle_starts, seed=3):
+    _, power_at = simulate(seconds, seed=seed, starts_per_hour=1)
+    rng = random.Random(seed)
+    plug_kwh = 0.0
+    for ts in range(seconds):
+        total, _ = power_at(ts)
+        washer = sum(washer_power(ts - s) for s in cycle_starts)
+        washer *= rng.uniform(0.99, 1.01)
+        plug_kwh += washer / 3_600_000
+        eng.process(float(ts), total + washer)
+        eng.process_plug("sensor.washer", float(ts), washer + 1.0)
+    return plug_kwh
+
+
+def test_multi_stage_device_keeps_separate_components():
+    eng = NilmEngine(min_delta=60)
+    app = eng.create_for_plug("Waschmaschine", "sensor.washer", 0)
+    seconds = 86400
+    plug_kwh = run_with_washer(eng, seconds, cycle_starts=[3600, 25000, 50000, 70000])
+
+    washer = eng.appliances[app.id]
+    centroids = sorted(round(c.centroid) for c in washer.components)
+    assert any(abs(c - WASHER_HEATER) < 150 for c in centroids), centroids
+    assert any(abs(c - WASHER_MOTOR) < 30 for c in centroids), centroids
+    # nothing averaged between the stages
+    assert not any(600 < c < 2000 for c in centroids), centroids
+    assert abs(washer.energy_kwh - plug_kwh) < 0.3 * plug_kwh, (washer.energy_kwh, plug_kwh)
+
+
+def test_merge_adds_component_instead_of_averaging():
+    eng = NilmEngine(min_delta=60)
+    for ts, p in [(0, 100), (10, 2100), (20, 100), (30, 250), (40, 100)]:
+        for s in range(5):
+            eng.process(float(ts + s), float(p))
+    apps = sorted(eng.appliances.values(), key=lambda a: a.centroid)
+    small, big = apps[0], apps[-1]
+    big.name = "Waschmaschine"
+    eng.merge(small.id, big.id)
+    centroids = sorted(round(c.centroid) for c in big.components)
+    assert centroids == [150, 2000], centroids
+    assert eng.remove_component(big.id, big.main_component.id)
+    assert len(big.components) == 1
+
+
+def test_load_migrates_old_storage():
+    eng = NilmEngine()
+    eng.load({"appliances": [{"id": "a1", "centroid": 1999.0, "count": 5, "name": "Kessel"}]})
+    app = eng.appliances["a1"]
+    assert [round(c.centroid) for c in app.components] == [1999]
+    assert app.components[0].count == 5
+    restored = NilmEngine()
+    restored.load(eng.to_dict())
+    assert round(restored.appliances["a1"].centroid) == 1999
+
+
 if __name__ == "__main__":
     test_discovers_devices_and_tracks_energy()
     test_plug_training_names_cluster()
+    test_multi_stage_device_keeps_separate_components()
+    test_merge_adds_component_instead_of_averaging()
+    test_load_migrates_old_storage()
     print("ok")
