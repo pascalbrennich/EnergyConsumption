@@ -142,7 +142,60 @@ def test_load_migrates_old_storage():
     assert round(restored.appliances["a1"].centroid) == 1999
 
 
+def burner_power(t):
+    """Oil burner: +605 W at start, ignition off after 15 s, blower off after 8 min."""
+    if t < 0:
+        return 0.0
+    if t < 15:
+        return 605.0
+    if t < 480:
+        return 390.0
+    if t < 600:
+        return 130.0  # pump runs on
+    return 0.0
+
+
+def test_stepwise_switch_off_ends_device():
+    eng = NilmEngine(min_delta=60)
+    starts = [1000, 5000, 9000, 13000]
+    true_kwh = 0.0
+    for ts in range(16000):
+        p = sum(burner_power(ts - s) for s in starts)
+        true_kwh += p / 3_600_000
+        eng.process(float(ts), 300 + p)
+    kinds = [e["kind"] for e in eng.events]
+    assert "off_unknown" not in kinds, kinds
+    assert kinds.count("step_down") == 2 * len(starts), kinds
+    assert not eng.running
+    burner = max(eng.appliances.values(), key=lambda a: a.count)
+    assert abs(burner.centroid - 605) < 30
+    assert abs(burner.avg_duration - 600) < 10, burner.durations
+    assert abs(burner.energy_kwh - true_kwh) < 0.05 * true_kwh, (burner.energy_kwh, true_kwh)
+
+
+def test_running_devices_survive_restart():
+    eng = NilmEngine(min_delta=60)
+    for ts in range(100):
+        eng.process(float(ts), 300 + (2000 if ts >= 50 else 0))
+    assert len(eng.running) == 1
+    saved = eng.to_dict()
+
+    restarted = NilmEngine(min_delta=60)
+    restarted.load(saved)
+    for ts in range(130, 200):  # 30 s downtime, kettle switches off at 160
+        restarted.process(float(ts), 300 + (2000 if ts < 160 else 0))
+    assert not restarted.running
+    assert [e["kind"] for e in restarted.events] == ["off"]
+
+    stale = NilmEngine(min_delta=60)
+    stale.load(saved)
+    stale.process(5000.0, 2300)  # one hour later: running state is discarded
+    assert not stale.running
+
+
 if __name__ == "__main__":
+    test_stepwise_switch_off_ends_device()
+    test_running_devices_survive_restart()
     test_discovers_devices_and_tracks_energy()
     test_plug_training_names_cluster()
     test_multi_stage_device_keeps_separate_components()

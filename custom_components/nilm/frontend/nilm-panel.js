@@ -289,7 +289,7 @@ class NilmPanel extends HTMLElement {
   _eventRow(e, apps) {
     const app = apps.find((a) => a.id === e.appliance_id);
     const label = app ? esc(app.name || `~${app.signature_w} W`) : "unbekannt";
-    const kind = { on: "ein", off: "aus", off_unknown: "aus", timeout: "Zeitüberschreitung", dropped: "verworfen" }[e.kind] || e.kind;
+    const kind = { on: "ein", off: "aus", off_unknown: "aus", step_down: "Stufe runter", timeout: "Zeitüberschreitung", dropped: "verworfen" }[e.kind] || e.kind;
     const sign = e.delta > 0 ? "+" : "−";
     return `<li><time>${clock(e.ts)}</time><span class="sw" style="--c:${color(e.appliance_id)}"></span><span class="grow">${label} ${kind}</span><span class="delta">${sign}${watts(Math.abs(e.delta))}</span></li>`;
   }

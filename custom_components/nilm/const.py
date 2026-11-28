@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "nilm"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 CONF_SOURCE = "source_entity"
 CONF_ADD = "add_entities"

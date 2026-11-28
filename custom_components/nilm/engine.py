@@ -96,6 +96,7 @@ class StepDetector:
 
 
 MAX_COMPONENTS = 8
+RESTORE_MAX_GAP = 600.0  # s; older running state is not trusted after a restart
 
 
 @dataclass
@@ -200,6 +201,7 @@ class NilmEngine:
         self.unmatched_off = 0
         self._last_ts: float | None = None
         self._excess_since: float | None = None
+        self._restored_at: float | None = None
 
         self._plug_detectors: dict[str, StepDetector] = {}
         self.plug_power: dict[str, float] = {}
@@ -243,6 +245,10 @@ class NilmEngine:
         created: list[str] = []
         self.total = power
         self.history.append((ts, power))
+        if self._restored_at is not None:
+            if ts - self._restored_at > RESTORE_MAX_GAP:
+                self.running = []
+            self._restored_at = None
 
         if self._last_ts is not None:
             dt = max(0.0, min(ts - self._last_ts, 60.0))
@@ -370,6 +376,8 @@ class NilmEngine:
             if err <= tol and (best_err is None or err < best_err):
                 best, best_err = inst, err
         if best is None:
+            if self._step_down(ev.ts, magnitude):
+                return
             self.unmatched_off += 1
             self._log(ev.ts, "off_unknown", ev.delta, None)
             return
@@ -380,6 +388,26 @@ class NilmEngine:
             app.durations = app.durations[-50:]
             app.last_seen = ev.ts
         self._log(ev.ts, "off", ev.delta, app)
+
+    def _step_down(self, ts: float, magnitude: float) -> bool:
+        """A device switching off in stages (oil burner, oven, washer).
+
+        Starts with one big on-step and drops in several smaller steps. A drop
+        clearly smaller than a running activation lowers that activation's power
+        instead of being discarded; the last drop then matches the remainder
+        and ends it. The most recently started candidate wins.
+        """
+        candidates = [
+            i
+            for i in self.running
+            if magnitude <= 0.85 * i.power and i.power - magnitude >= self.min_delta * 0.5
+        ]
+        if not candidates:
+            return False
+        inst = max(candidates, key=lambda i: i.start)
+        inst.power -= magnitude
+        self._log(ts, "step_down", -magnitude, self.appliances.get(inst.appliance_id))
+        return True
 
     def _expire_instances(self, ts: float) -> None:
         keep = []
@@ -603,7 +631,11 @@ class NilmEngine:
 
     # ---------------------------------------------------------- persistence
     def to_dict(self) -> dict[str, Any]:
-        return {"appliances": [asdict(a) for a in self.appliances.values()]}
+        return {
+            "appliances": [asdict(a) for a in self.appliances.values()],
+            "running": [asdict(i) for i in self.running],
+            "saved_at": self._last_ts,
+        }
 
     def load(self, data: dict[str, Any]) -> None:
         self.appliances = {}
@@ -620,3 +652,11 @@ class NilmEngine:
                 )
             app = Appliance(**raw, components=[Component(**c) for c in comps])
             self.appliances[app.id] = app
+        # devices that were on at shutdown stay on, so their off-step still
+        # finds a partner after a restart; discarded if the gap was too long
+        self.running = [
+            Instance(**raw)
+            for raw in data.get("running", [])
+            if raw.get("appliance_id") in self.appliances
+        ]
+        self._restored_at = data.get("saved_at")
