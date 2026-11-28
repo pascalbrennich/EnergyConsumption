@@ -1,0 +1,70 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "NILM Geräteerkennung",
+        "description": "Wähle den Sensor für den Hausverbrauch. Die Erkennung startet sofort; Geräte benennst du danach im Seitenmenü unter „Geräteerkennung“.",
+        "data": {
+          "source_entity": "Hausverbrauch (Leistungssensor)",
+          "add_entities": "Addieren (z. B. Wechselrichter-Ausgang)",
+          "subtract_entities": "Subtrahieren (z. B. Einspeisung)",
+          "sample_interval": "Abtastintervall",
+          "min_delta": "Minimale Leistungsänderung",
+          "stable_samples": "Messwerte bis stabil",
+          "min_occurrences": "Erkennungen bis Vorschlag",
+          "tolerance_percent": "Toleranz Signatur",
+          "match_window": "Zeitfenster Steckdosen-Abgleich"
+        },
+        "data_description": {
+          "source_entity": "Sensor mit dem Gesamtverbrauch in W, z. B. vom Tibber Pulse oder Shelly 3EM. Positiv = Bezug.",
+          "add_entities": "Wird addiert, um den echten Verbrauch zu rekonstruieren, wenn PV oder Akku hinter dem Zähler einspeisen.",
+          "subtract_entities": "Wird abgezogen, z. B. wenn Bezug und Einspeisung getrennte Sensoren sind.",
+          "min_delta": "Kleinere Sprünge werden ignoriert. Unter ~50 W wird es unzuverlässig.",
+          "match_window": "Wie weit Steckdose und Zähler zeitlich auseinander liegen dürfen."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Erkennung anpassen",
+        "data": {
+          "add_entities": "Addieren (z. B. Wechselrichter-Ausgang)",
+          "subtract_entities": "Subtrahieren (z. B. Einspeisung)",
+          "sample_interval": "Abtastintervall",
+          "min_delta": "Minimale Leistungsänderung",
+          "stable_samples": "Messwerte bis stabil",
+          "min_occurrences": "Erkennungen bis Vorschlag",
+          "tolerance_percent": "Toleranz Signatur",
+          "match_window": "Zeitfenster Steckdosen-Abgleich"
+        },
+        "data_description": {
+          "add_entities": "Wird addiert, um den echten Verbrauch zu rekonstruieren, wenn PV oder Akku hinter dem Zähler einspeisen.",
+          "subtract_entities": "Wird abgezogen, z. B. wenn Bezug und Einspeisung getrennte Sensoren sind.",
+          "min_delta": "Kleinere Sprünge werden ignoriert. Unter ~50 W wird es unzuverlässig.",
+          "match_window": "Wie weit Steckdose und Zähler zeitlich auseinander liegen dürfen."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "total_power": {
+        "name": "Gesamtleistung"
+      },
+      "residual_power": {
+        "name": "Nicht zugeordnet"
+      },
+      "appliance_power": {
+        "name": "Leistung"
+      },
+      "appliance_energy": {
+        "name": "Energie"
+      }
+    }
+  }
+}

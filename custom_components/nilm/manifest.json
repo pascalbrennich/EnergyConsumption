@@ -1,0 +1,14 @@
+{
+  "domain": "nilm",
+  "name": "NILM Geräteerkennung",
+  "codeowners": ["@pascalbrennich"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/pascalbrennich/EnergyConsumption",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/pascalbrennich/EnergyConsumption/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

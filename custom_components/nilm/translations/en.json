@@ -1,0 +1,70 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "NILM appliance detection",
+        "description": "Pick the house power sensor. Detection starts right away; name appliances afterwards in the sidebar panel.",
+        "data": {
+          "source_entity": "House power sensor",
+          "add_entities": "Add (e.g. inverter output)",
+          "subtract_entities": "Subtract (e.g. grid export)",
+          "sample_interval": "Sample interval",
+          "min_delta": "Minimum power step",
+          "stable_samples": "Samples until stable",
+          "min_occurrences": "Detections before suggesting",
+          "tolerance_percent": "Signature tolerance",
+          "match_window": "Plug matching window"
+        },
+        "data_description": {
+          "source_entity": "Total house power in W. Positive = import.",
+          "add_entities": "Added to reconstruct real consumption when PV or batteries feed in behind the meter.",
+          "subtract_entities": "Subtracted, e.g. when import and export are separate sensors.",
+          "min_delta": "Smaller steps are ignored. Below ~50 W results get unreliable.",
+          "match_window": "Max time offset between plug and meter readings."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tune detection",
+        "data": {
+          "add_entities": "Add (e.g. inverter output)",
+          "subtract_entities": "Subtract (e.g. grid export)",
+          "sample_interval": "Sample interval",
+          "min_delta": "Minimum power step",
+          "stable_samples": "Samples until stable",
+          "min_occurrences": "Detections before suggesting",
+          "tolerance_percent": "Signature tolerance",
+          "match_window": "Plug matching window"
+        },
+        "data_description": {
+          "add_entities": "Added to reconstruct real consumption when PV or batteries feed in behind the meter.",
+          "subtract_entities": "Subtracted, e.g. when import and export are separate sensors.",
+          "min_delta": "Smaller steps are ignored. Below ~50 W results get unreliable.",
+          "match_window": "Max time offset between plug and meter readings."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "total_power": {
+        "name": "Total power"
+      },
+      "residual_power": {
+        "name": "Unassigned power"
+      },
+      "appliance_power": {
+        "name": "Power"
+      },
+      "appliance_energy": {
+        "name": "Energy"
+      }
+    }
+  }
+}
